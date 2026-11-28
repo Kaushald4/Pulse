@@ -83,6 +83,9 @@ export const createItemsSlice: StateCreator<PulseStore, [], [], ItemsSlice> = (s
     const items = personalize(rawItems, preferences, watchlists);
     const personalizedToday = personalize(todayItems, preferences, watchlists);
     const personalizedNewItems = personalize(newItems, preferences, watchlists);
+    // ensureBriefing() above writes a new record when the day's items changed,
+    // so the history list is only re-read when that actually happened.
+    const wroteBriefing = briefing.id !== get().briefing?.id;
     set({
       items,
       feedGroups: orderGroups(rawGroups, filters.sortBy),
@@ -91,6 +94,7 @@ export const createItemsSlice: StateCreator<PulseStore, [], [], ItemsSlice> = (s
       topicSummary,
       resources,
       briefing,
+      ...(wroteBriefing ? { briefings: await getAllBriefings() } : {}),
       todayItems: personalizedToday,
       newItems: personalizedNewItems,
       preferences,
@@ -201,7 +205,9 @@ export const createItemsSlice: StateCreator<PulseStore, [], [], ItemsSlice> = (s
     set({ briefingLoading: true });
     try {
       const briefing = await ensureBriefing(true);
-      set({ briefing });
+      // Each regeneration is its own stored briefing, so the history list has to
+      // be re-read - otherwise the Briefings page keeps showing the old set.
+      set({ briefing, briefings: await getAllBriefings() });
     } catch (err) {
       toast.error("Briefing failed", err instanceof Error ? err.message : String(err));
     } finally {

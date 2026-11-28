@@ -19,6 +19,16 @@ export function todayKey(): string {
   return new Date().toLocaleDateString("en-CA");
 }
 
+/**
+ * A briefing's identity: the day it covers plus the moment it was written, so
+ * regenerating one adds a new record instead of replacing the day's earlier one.
+ * The random suffix keeps two runs in the same millisecond from colliding on the
+ * primary key.
+ */
+function newBriefingId(date: string): string {
+  return `${date}-${new Date().toISOString()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export interface SyncReport {
   outcomes: SyncOutcome[];
   newItems: number;
@@ -192,6 +202,8 @@ export async function enrichPendingItems(): Promise<EnrichReport> {
  *
  * A saved briefing is reused only while it still covers exactly today's items,
  * so it never keeps narrating yesterday's content after the day rolls over.
+ * Regenerating never replaces an earlier briefing: each one is stored under its
+ * own id, so the day's history keeps every version that was written.
  */
 export async function ensureBriefing(force = false): Promise<DailyBriefing> {
   const date = todayKey();
@@ -231,7 +243,7 @@ export async function ensureBriefing(force = false): Promise<DailyBriefing> {
   });
 
   const briefing: DailyBriefing = {
-    id: date,
+    id: newBriefingId(date),
     date,
     title: "Daily Briefing",
     summary: draft.summary,

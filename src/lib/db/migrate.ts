@@ -14,7 +14,6 @@
  * only after everything else has succeeded.
  */
 import type {
-  DailyBriefing,
   Project,
   PulseItem,
   PulseSchedule,
@@ -24,14 +23,13 @@ import type {
   Watchlist,
 } from "../types";
 import type { Job, JobSource } from "../jobs/types";
-import { saveBriefing } from "./briefings";
+import { readLocalBriefings, saveBriefing } from "./briefings";
 import { readLocal } from "./client";
 import { restoreJobs } from "./jobs";
 import { saveJobSource } from "./job-sources";
 import { LS_JOBS, LS_JOB_COVER_LETTERS, LS_JOB_DRAFTS, LS_JOB_RESUMES, LS_JOB_SOURCES } from "./jobs-common";
 import { applyLinkPreviews } from "./link-previews";
 import {
-  LS_BRIEFINGS,
   LS_ITEMS,
   LS_LINK_PREVIEWS,
   LS_PREFERENCES,
@@ -102,7 +100,7 @@ export async function importBrowserStorage(db: any): Promise<ImportReport | null
     report.linkPreviews = previewUpdates.length;
   }
 
-  const briefings = Object.values(readLocal<Record<string, DailyBriefing>>(LS_BRIEFINGS, {}));
+  const briefings = readLocalBriefings();
   for (const briefing of briefings) await saveBriefing(briefing);
   if (briefings.length > 0) report.briefings = briefings.length;
 

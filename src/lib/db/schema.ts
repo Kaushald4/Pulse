@@ -14,6 +14,24 @@ import { ensureJobSchema } from "./jobs-schema";
 // on those databases, since they already report this version.
 const CURRENT_SCHEMA_VERSION = 4;
 
+/**
+ * Briefings are keyed by their own id, not the day they cover: regenerating one
+ * should add to the record rather than replace what was written earlier that day.
+ */
+const BRIEFING_DDL = `
+  CREATE TABLE IF NOT EXISTS briefing (
+    id TEXT PRIMARY KEY,
+    date TEXT NOT NULL,
+    title TEXT,
+    summary TEXT,
+    key_happenings_json TEXT DEFAULT '[]',
+    sources_json TEXT DEFAULT '[]',
+    item_ids_json TEXT DEFAULT '[]',
+    model TEXT,
+    created_at TEXT
+  );
+`;
+
 /* -------------------------------------------------------------------------- */
 /* SQLite setup + migrations                                                   */
 /* -------------------------------------------------------------------------- */
@@ -160,23 +178,8 @@ export async function ensureSchema(db: any): Promise<void> {
   `);
 
   await db.execute(`CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT);`);
-  await db.execute(`
-    CREATE TABLE IF NOT EXISTS briefing (
-      date TEXT PRIMARY KEY,
-      title TEXT,
-      summary TEXT,
-      key_happenings_json TEXT DEFAULT '[]',
-      sources_json TEXT DEFAULT '[]',
-      item_ids_json TEXT DEFAULT '[]',
-      model TEXT,
-      created_at TEXT
-    );
-  `);
-
-  const briefingColumns = (await db.select(`PRAGMA table_info(briefing)`)) as Array<{ name: string }>;
-  if (!briefingColumns.some((column) => column.name === "item_ids_json")) {
-    await db.execute(`ALTER TABLE briefing ADD COLUMN item_ids_json TEXT DEFAULT '[]';`);
-  }
+  await db.execute(BRIEFING_DDL);
+  await migrateBriefingKey(db);
   await db.execute(`
     CREATE TABLE IF NOT EXISTS sources (
       id TEXT PRIMARY KEY,
@@ -263,6 +266,45 @@ async function migrate(db: any): Promise<void> {
   await backfillCanonicalUrls(db);
 
   await setMeta(db, "schema_version", String(CURRENT_SCHEMA_VERSION));
+}
+
+/**
+ * Rebuilds a `date`-keyed briefing table into the id-keyed one.
+ *
+ * Databases written before briefings could repeat were keyed on their date, so
+ * the same day could only ever hold one row. SQLite cannot change a primary key
+ * in place, so the rows are copied across and the old table dropped. Existing
+ * rows keep their date as both id and date, which is exactly the identity they
+ * already had.
+ */
+async function migrateBriefingKey(db: any): Promise<void> {
+  const columns = (await db.select(`PRAGMA table_info(briefing)`)) as Array<{ name: string }>;
+  if (columns.some((column) => column.name === "id")) return;
+
+  const legacy = (await db.select(`SELECT * FROM briefing;`)) as Array<Record<string, any>>;
+
+  await db.execute(`ALTER TABLE briefing RENAME TO briefing_legacy;`);
+  await db.execute(BRIEFING_DDL);
+
+  for (const row of legacy) {
+    await db.execute(
+      `INSERT INTO briefing (id, date, title, summary, key_happenings_json, sources_json, item_ids_json, model, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9);`,
+      [
+        row.date,
+        row.date,
+        row.title ?? null,
+        row.summary ?? null,
+        row.key_happenings_json ?? "[]",
+        row.sources_json ?? "[]",
+        row.item_ids_json ?? "[]",
+        row.model ?? null,
+        row.created_at ?? null,
+      ]
+    );
+  }
+
+  await db.execute(`DROP TABLE briefing_legacy;`);
 }
 
 /**

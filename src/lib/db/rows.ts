@@ -79,7 +79,7 @@ export function rowToItem(row: any): PulseItem {
 
 export function rowToBriefing(row: any): DailyBriefing {
   return {
-    id: row.date,
+    id: row.id ?? row.date,
     date: row.date,
     title: row.title ?? "Daily Briefing",
     summary: row.summary ?? "",

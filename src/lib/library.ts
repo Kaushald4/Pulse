@@ -195,6 +195,9 @@ function sanitizeBriefing(raw: unknown): DailyBriefing | null {
     sourcesUsed: Array.isArray(raw.sourcesUsed)
       ? raw.sourcesUsed.filter((entry): entry is string => typeof entry === "string")
       : [],
+    itemIds: Array.isArray(raw.itemIds)
+      ? raw.itemIds.filter((entry): entry is string => typeof entry === "string")
+      : [],
     model: str(raw.model),
     generatedAt: str(raw.generatedAt),
   };

@@ -71,44 +71,65 @@ export function topicsInPool(pool: PulseItem[]): Array<{ topic: string; count: n
 /* Briefings                                                                   */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * The most recent briefing for a day, or null when none has been written.
+ *
+ * Regenerating writes a new row rather than replacing the old one, so "the
+ * briefing for this date" means the newest.
+ */
 export async function getBriefing(date: string): Promise<DailyBriefing | null> {
   const db = await getDatabase();
   if (db) {
-    const rows = (await db.select(`SELECT * FROM briefing WHERE date = $1;`, [date])) as any[];
+    const rows = (await db.select(
+      `SELECT * FROM briefing WHERE date = $1 ORDER BY created_at DESC, rowid DESC LIMIT 1;`,
+      [date]
+    )) as any[];
     const row = rows[0];
     if (!row) return null;
     return rowToBriefing(row);
   }
 
-  const briefings = readLocal<Record<string, DailyBriefing>>(LS_BRIEFINGS, {});
-  return briefings[date] ?? null;
+  const briefings = readLocalBriefings();
+  return latestFor(briefings, date);
 }
 
-/** Every stored briefing, for library export. */
+/** Every stored briefing, newest first, for the history view and export. */
 export async function getAllBriefings(): Promise<DailyBriefing[]> {
   const db = await getDatabase();
   if (db) {
-    const rows = (await db.select(`SELECT * FROM briefing;`)) as any[];
+    const rows = (await db.select(
+      `SELECT * FROM briefing ORDER BY date DESC, created_at DESC, rowid DESC;`
+    )) as any[];
     return rows.map(rowToBriefing);
   }
-  return Object.values(readLocal<Record<string, DailyBriefing>>(LS_BRIEFINGS, {}));
+  return readLocalBriefings().sort((a, b) => b.date.localeCompare(a.date) || timestamp(b) - timestamp(a));
 }
 
+/**
+ * Browser-storage briefings, in the current list shape.
+ *
+ * Earlier builds kept them as a map keyed by date, one per day. That shape is
+ * still on disk for existing users, so it is flattened rather than ignored.
+ */
+export function readLocalBriefings(): DailyBriefing[] {
+  const stored = readLocal<DailyBriefing[] | Record<string, DailyBriefing>>(LS_BRIEFINGS, []);
+  return Array.isArray(stored) ? stored.slice() : Object.values(stored);
+}
+
+/**
+ * Stores one briefing as a new record.
+ *
+ * Each call is its own row, so regenerating the same day keeps what was written
+ * before it instead of overwriting it.
+ */
 export async function saveBriefing(briefing: DailyBriefing): Promise<void> {
   const db = await getDatabase();
   if (db) {
     await db.execute(
-      `INSERT INTO briefing (date, title, summary, key_happenings_json, sources_json, item_ids_json, model, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-       ON CONFLICT(date) DO UPDATE SET
-         title = excluded.title,
-         summary = excluded.summary,
-         key_happenings_json = excluded.key_happenings_json,
-         sources_json = excluded.sources_json,
-         item_ids_json = excluded.item_ids_json,
-         model = excluded.model,
-         created_at = excluded.created_at;`,
+      `INSERT INTO briefing (id, date, title, summary, key_happenings_json, sources_json, item_ids_json, model, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9);`,
       [
+        briefing.id,
         briefing.date,
         briefing.title,
         briefing.summary,
@@ -122,9 +143,23 @@ export async function saveBriefing(briefing: DailyBriefing): Promise<void> {
     return;
   }
 
-  const briefings = readLocal<Record<string, DailyBriefing>>(LS_BRIEFINGS, {});
-  briefings[briefing.date] = briefing;
+  const briefings = readLocalBriefings();
+  briefings.push(briefing);
   writeLocal(LS_BRIEFINGS, briefings);
+}
+
+function timestamp(briefing: DailyBriefing): number {
+  const value = briefing.generatedAt ? Date.parse(briefing.generatedAt) : NaN;
+  return Number.isNaN(value) ? 0 : value;
+}
+
+function latestFor(briefings: DailyBriefing[], date: string): DailyBriefing | null {
+  let latest: DailyBriefing | null = null;
+  for (const briefing of briefings) {
+    if (briefing.date !== date) continue;
+    if (!latest || timestamp(briefing) >= timestamp(latest)) latest = briefing;
+  }
+  return latest;
 }
 
 /* -------------------------------------------------------------------------- */

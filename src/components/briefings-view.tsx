@@ -7,7 +7,7 @@ import { Chip } from "./chip";
 import { Favicon } from "./link-preview";
 import { usePulse } from "../store/pulse";
 import { getItemsByIds } from "../lib/db/items";
-import type { PulseItem } from "../lib/types";
+import type { DailyBriefing, PulseItem } from "../lib/types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE = 5;
@@ -16,6 +16,11 @@ const dayFormat = new Intl.DateTimeFormat("en", {
   weekday: "long",
   day: "numeric",
   month: "long",
+});
+
+const timeFormat = new Intl.DateTimeFormat("en", {
+  hour: "numeric",
+  minute: "2-digit",
 });
 
 function keyFor(date: Date): string {
@@ -31,6 +36,19 @@ function formatDay(date: string): string {
 
   const parsed = new Date(`${date}T00:00:00`);
   return Number.isNaN(parsed.getTime()) ? date : dayFormat.format(parsed);
+}
+
+/** When a briefing was written, so several from the same day are told apart. */
+function formatTime(generatedAt: string | null | undefined): string | null {
+  if (!generatedAt) return null;
+  const parsed = new Date(generatedAt);
+  return Number.isNaN(parsed.getTime()) ? null : timeFormat.format(parsed);
+}
+
+/** Sort key for same-day briefings; missing timestamps sort last. */
+function generatedAt(briefing: DailyBriefing): number {
+  const value = briefing.generatedAt ? Date.parse(briefing.generatedAt) : NaN;
+  return Number.isNaN(value) ? 0 : value;
 }
 
 export function Mentions({ ids }: { ids: string[] }) {
@@ -104,8 +122,10 @@ export function BriefingsView() {
     void loadBriefings();
   }, [loadBriefings]);
 
+  // Newest day first, and within a day the most recently written first, so
+  // several briefings from the same day read in the order they were generated.
   const ordered = React.useMemo(
-    () => [...briefings].sort((a, b) => b.date.localeCompare(a.date)),
+    () => [...briefings].sort((a, b) => b.date.localeCompare(a.date) || generatedAt(b) - generatedAt(a)),
     [briefings]
   );
 
@@ -140,8 +160,13 @@ export function BriefingsView() {
         <div>
           {shown.map((row) => (
             <section key={row.id} className="space-y-2.5 pb-10 mb-5">
-              <h2 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              <h2 className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 {formatDay(row.date)}
+                {formatTime(row.generatedAt) && (
+                  <span className="font-normal normal-case tracking-normal text-muted-foreground/60">
+                    {formatTime(row.generatedAt)}
+                  </span>
+                )}
               </h2>
               <Card>
                 <CardHeader className="gap-2 pb-4">
