@@ -85,6 +85,16 @@ const CURATED_URLS = [
   "https://www.onlinetoolkithub.com",
   "https://www.onlineide.pro/playground/python",
   "https://quillbot.com/ai-humanizer",
+
+  "https://monid.ai/tools",
+  "https://www.scram.com",
+  "https://www.maxonforge.com",
+  "http://xkiro.com",
+  "https://benchmarkheaven.com",
+  "https://bench.jakecuth.com",
+  "https://humansmd.dev",
+  "https://www.dograh.com",
+  "https://voicelink.co.in",
 ];
 
 function normalize(raw: string): string {
