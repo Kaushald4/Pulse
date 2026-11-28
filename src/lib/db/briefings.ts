@@ -93,6 +93,21 @@ export async function getBriefing(date: string): Promise<DailyBriefing | null> {
   return latestFor(briefings, date);
 }
 
+/** Every briefing written for one day, newest first. */
+export async function getBriefingsForDate(date: string): Promise<DailyBriefing[]> {
+  const db = await getDatabase();
+  if (db) {
+    const rows = (await db.select(
+      `SELECT * FROM briefing WHERE date = $1 ORDER BY created_at DESC, rowid DESC;`,
+      [date]
+    )) as any[];
+    return rows.map(rowToBriefing);
+  }
+  return readLocalBriefings()
+    .filter((briefing) => briefing.date === date)
+    .sort((a, b) => timestamp(b) - timestamp(a));
+}
+
 /** Every stored briefing, newest first, for the history view and export. */
 export async function getAllBriefings(): Promise<DailyBriefing[]> {
   const db = await getDatabase();

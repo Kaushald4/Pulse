@@ -18,8 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
-import { BotAvatar } from "bot-avatars";
-import { Mentions } from "./briefings-view";
+import { BriefingCard } from "./briefings-view";
 import { Chip } from "./chip";
 import { StatTile } from "./stat-tile";
 import { EmptyState } from "./empty-state";
@@ -34,6 +33,7 @@ type Basis = "published" | "collected";
 
 export function DashboardView() {
   const briefing = usePulse((state) => state.briefing);
+  const todayBriefings = usePulse((state) => state.todayBriefings);
   const todayItems = usePulse((state) => state.todayItems);
   const newItems = usePulse((state) => state.newItems);
   const lastSyncedAt = usePulse((state) => state.lastSyncedAt);
@@ -201,53 +201,33 @@ export function DashboardView() {
       >
         <div className="min-w-0 space-y-6">
           {/* The briefing narrates what was published today, so it only makes
-              sense on that basis. */}
+              sense on that basis. Every run written today stacks here, latest
+              first and expanded, so regenerating never hides the earlier one. */}
           {basis === "published" && todayItems.length > 0 && (
             <section className="space-y-2.5">
-              <h2 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              <h2 className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 Daily briefing
+                {todayBriefings.length > 1 && (
+                  <span className="font-normal normal-case tracking-normal text-muted-foreground/60">
+                    {todayBriefings.length} today
+                  </span>
+                )}
               </h2>
-              <Card>
-                <CardHeader className="gap-2 pb-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <BotAvatar
-                        state={briefingLoading ? "working" : "default"}
-                        size={32}
-                        aria-hidden="true"
-                      />
-                      <CardTitle className="text-[15px] font-semibold tracking-tight">
-                        {briefing?.title ?? "Daily Briefing"}
-                      </CardTitle>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {(briefing?.sourcesUsed ?? []).slice(0, 5).map((source) => (
-                        <span key={source} className="text-[11px] text-muted-foreground">
-                          {source}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {/* The summary is the part people actually read, so it gets a
-                      comfortable measure rather than the full card width. */}
-                  <p className="max-w-[68ch] text-[13.5px] leading-[1.7] text-muted-foreground">
-                    {briefing?.summary ?? "Loading briefing…"}
-                  </p>
-                  {(briefing?.keyHappenings?.length ?? 0) > 0 && (
-                    <ul className="space-y-2.5">
-                      {briefing?.keyHappenings.map((entry, index) => (
-                        <li key={index} className="flex items-start gap-2.5 text-[13px] leading-5">
-                          <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-primary/70" />
-                          <span className="text-foreground">{entry}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {(briefing?.itemIds?.length ?? 0) > 0 && <Mentions ids={briefing?.itemIds ?? []} />}
-                </CardContent>
-              </Card>
+              {(todayBriefings.length > 0 ? todayBriefings : briefing ? [briefing] : []).map((row, index) => (
+                <BriefingCard
+                  key={row.id}
+                  row={row}
+                  latest={index === 0}
+                  showLatestBadge={todayBriefings.length > 1}
+                />
+              ))}
+              {todayBriefings.length === 0 && !briefing && (
+                <Card>
+                  <CardContent className="py-6 text-[13px] text-muted-foreground">
+                    Loading briefing…
+                  </CardContent>
+                </Card>
+              )}
             </section>
           )}
 

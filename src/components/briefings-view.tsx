@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { ChevronDown } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { Card, CardContent, CardHeader } from "./ui/card";
+import { Badge } from "./ui/badge";
 import { Chip } from "./chip";
 import { Favicon } from "./link-preview";
 import { usePulse } from "../store/pulse";
@@ -112,96 +113,152 @@ export function Mentions({ ids }: { ids: string[] }) {
   );
 }
 
+/**
+ * One of a day's briefings. The latest is expanded; earlier runs from the same
+ * day collapse to their time so the day reads as a stack rather than a wall.
+ */
+export function BriefingCard({
+  row,
+  latest,
+  showLatestBadge = false,
+}: {
+  row: DailyBriefing;
+  latest: boolean;
+  showLatestBadge?: boolean;
+}) {
+  const [open, setOpen] = React.useState(latest);
+  const time = formatTime(row.generatedAt);
+
+  // A regeneration makes the previous card stop being the latest, so it folds
+  // away rather than staying open next to the new one.
+  React.useEffect(() => {
+    setOpen(latest);
+  }, [latest]);
+
+  return (
+    <Card>
+      <CardHeader className="gap-2 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setOpen((value) => !value)}
+              aria-expanded={open}
+              className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-foreground transition-colors hover:text-muted-foreground"
+            >
+              <ChevronDown
+                className={`size-3.5 shrink-0 transition-transform duration-200 ${open ? "" : "-rotate-90"}`}
+              />
+              <span className="truncate">{time ?? row.title}</span>
+            </button>
+            {latest && showLatestBadge && (
+              <Badge variant="outline" className="shrink-0 font-normal">
+                Latest
+              </Badge>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            {row.sourcesUsed.slice(0, 5).map((source) => (
+              <span key={source} className="text-[11px] text-muted-foreground">
+                {source}
+              </span>
+            ))}
+          </div>
+        </div>
+      </CardHeader>
+      {open && (
+        <CardContent className="space-y-4">
+          <p className="max-w-[68ch] text-[13.5px] leading-[1.7] text-muted-foreground">{row.summary}</p>
+          {row.keyHappenings.length > 0 && (
+            <ul className="space-y-2.5">
+              {row.keyHappenings.map((entry, index) => (
+                <li key={index} className="flex items-start gap-2.5 text-[13px] leading-5">
+                  <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-primary/70" />
+                  <span className="text-foreground">{entry}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {(row.itemIds?.length ?? 0) > 0 && <Mentions ids={row.itemIds ?? []} />}
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
 export function BriefingsView() {
   const briefings = usePulse((state) => state.briefings);
   const loadBriefings = usePulse((state) => state.loadBriefings);
-  const [visible, setVisible] = React.useState(PAGE);
+  const [visibleDays, setVisibleDays] = React.useState(PAGE);
   const sentinel = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
     void loadBriefings();
   }, [loadBriefings]);
 
-  // Newest day first, and within a day the most recently written first, so
-  // several briefings from the same day read in the order they were generated.
+  // Newest day first, and within a day the most recently written first, so a
+  // day's briefings stack with the latest at the top.
   const ordered = React.useMemo(
     () => [...briefings].sort((a, b) => b.date.localeCompare(a.date) || generatedAt(b) - generatedAt(a)),
     [briefings]
   );
+
+  const dayGroups = React.useMemo(() => {
+    const groups = new Map<string, DailyBriefing[]>();
+    for (const row of ordered) {
+      const existing = groups.get(row.date);
+      if (existing) existing.push(row);
+      else groups.set(row.date, [row]);
+    }
+    return Array.from(groups.entries());
+  }, [ordered]);
 
   React.useEffect(() => {
     const node = sentinel.current;
     if (!node) return;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
-        setVisible((count) => Math.min(count + PAGE, ordered.length));
+        setVisibleDays((count) => Math.min(count + PAGE, dayGroups.length));
       }
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [ordered.length]);
+  }, [dayGroups.length]);
 
-  const shown = ordered.slice(0, visible);
+  const shown = dayGroups.slice(0, visibleDays);
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Briefings</h1>
         <p className="mt-1 text-[13px] text-muted-foreground">
-          Every daily briefing Pulse has written, newest first.
+          Every daily briefing Pulse has written, newest first. Each day keeps every run.
         </p>
       </div>
 
-      {ordered.length === 0 ? (
+      {dayGroups.length === 0 ? (
         <p className="text-[13px] text-muted-foreground">
           No briefings yet. One is written each day you open Pulse.
         </p>
       ) : (
         <div>
-          {shown.map((row) => (
-            <section key={row.id} className="space-y-2.5 pb-10 mb-5">
-              <h2 className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                {formatDay(row.date)}
-                {formatTime(row.generatedAt) && (
+          {shown.map(([date, rows]) => (
+            <section key={date} className="mb-5 space-y-3 pb-10">
+              <h2 className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                {formatDay(date)}
+                {rows.length > 1 && (
                   <span className="font-normal normal-case tracking-normal text-muted-foreground/60">
-                    {formatTime(row.generatedAt)}
+                    {rows.length} briefings
                   </span>
                 )}
               </h2>
-              <Card>
-                <CardHeader className="gap-2 pb-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <CardTitle className="text-[15px] font-semibold tracking-tight">{row.title}</CardTitle>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {row.sourcesUsed.slice(0, 5).map((source) => (
-                        <span key={source} className="text-[11px] text-muted-foreground">
-                          {source}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <p className="max-w-[68ch] text-[13.5px] leading-[1.7] text-muted-foreground">
-                    {row.summary}
-                  </p>
-                  {row.keyHappenings.length > 0 && (
-                    <ul className="space-y-2.5">
-                      {row.keyHappenings.map((entry, index) => (
-                        <li key={index} className="flex items-start gap-2.5 text-[13px] leading-5">
-                          <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-primary/70" />
-                          <span className="text-foreground">{entry}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {(row.itemIds?.length ?? 0) > 0 && <Mentions ids={row.itemIds ?? []} />}
-                </CardContent>
-              </Card>
+              {rows.map((row, index) => (
+                <BriefingCard key={row.id} row={row} latest={index === 0} showLatestBadge={rows.length > 1} />
+              ))}
             </section>
           ))}
 
-          {visible < ordered.length && (
+          {visibleDays < dayGroups.length && (
             <div ref={sentinel} className="flex items-center justify-center py-2">
               <span className="text-[11px] text-muted-foreground">Loading more briefings…</span>
             </div>

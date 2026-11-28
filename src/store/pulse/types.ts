@@ -113,6 +113,8 @@ export interface ItemsSlice {
   topicSummary: TopicSummary | null;
   resources: ResourceEntry[];
   briefing: DailyBriefing | null;
+  /** Every briefing written today, newest first, so the day's runs stack. */
+  todayBriefings: DailyBriefing[];
   briefings: DailyBriefing[];
   briefingLoading: boolean;
   contentLoadingId: string | null;

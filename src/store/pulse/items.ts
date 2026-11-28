@@ -8,7 +8,7 @@ import { EMPTY_STATS } from "../../lib/db/rows";
 import { getAllResources } from "../../lib/db/resources";
 import { getPulseStats, getTopicSummary } from "../../lib/db/stats";
 import { ensureBriefing } from "../../lib/pipeline";
-import { getAllBriefings } from "../../lib/db/briefings";
+import { getAllBriefings, getBriefingsForDate } from "../../lib/db/briefings";
 import { fetchAndSummarize } from "../../lib/content";
 import { fetchCuratedPreviews } from "../../lib/metadata";
 import { getFeedFacets } from "../../lib/db/feed-facets";
@@ -41,6 +41,7 @@ export const createItemsSlice: StateCreator<PulseStore, [], [], ItemsSlice> = (s
   topicSummary: null,
   resources: [],
   briefing: null,
+  todayBriefings: [],
   briefings: [],
   briefingLoading: false,
   contentLoadingId: null,
@@ -83,8 +84,11 @@ export const createItemsSlice: StateCreator<PulseStore, [], [], ItemsSlice> = (s
     const items = personalize(rawItems, preferences, watchlists);
     const personalizedToday = personalize(todayItems, preferences, watchlists);
     const personalizedNewItems = personalize(newItems, preferences, watchlists);
-    // ensureBriefing() above writes a new record when the day's items changed,
-    // so the history list is only re-read when that actually happened.
+    // Read after ensureBriefing() above, which may just have written today's
+    // newest briefing: every run for the day is kept, so they stack.
+    const todayBriefings = await getBriefingsForDate(briefing.date);
+    // ensureBriefing() writes a new record when the day's items changed, so the
+    // history list is only re-read when that actually happened.
     const wroteBriefing = briefing.id !== get().briefing?.id;
     set({
       items,
@@ -94,6 +98,7 @@ export const createItemsSlice: StateCreator<PulseStore, [], [], ItemsSlice> = (s
       topicSummary,
       resources,
       briefing,
+      todayBriefings,
       ...(wroteBriefing ? { briefings: await getAllBriefings() } : {}),
       todayItems: personalizedToday,
       newItems: personalizedNewItems,
@@ -205,9 +210,13 @@ export const createItemsSlice: StateCreator<PulseStore, [], [], ItemsSlice> = (s
     set({ briefingLoading: true });
     try {
       const briefing = await ensureBriefing(true);
-      // Each regeneration is its own stored briefing, so the history list has to
-      // be re-read - otherwise the Briefings page keeps showing the old set.
-      set({ briefing, briefings: await getAllBriefings() });
+      // Each regeneration is its own stored briefing, so both the day's stack
+      // and the full history have to be re-read after the write.
+      const [todayBriefings, briefings] = await Promise.all([
+        getBriefingsForDate(briefing.date),
+        getAllBriefings(),
+      ]);
+      set({ briefing, todayBriefings, briefings });
     } catch (err) {
       toast.error("Briefing failed", err instanceof Error ? err.message : String(err));
     } finally {
